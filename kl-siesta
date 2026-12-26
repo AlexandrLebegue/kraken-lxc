@@ -1,0 +1,26 @@
+#!/opt/pipx/venvs/liquidctl/bin/python
+"""Mode sieste des LED (ventilateurs + carte mère).
+
+Usage : kl-siesta on | off | status
+"""
+import sys
+import time
+
+sys.path.insert(0, "/opt/kraken-lxc")
+from kraken_lxc import siesta  # noqa: E402
+
+cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+if cmd == "on":
+    changed = siesta.enable()
+    print("sieste : active (LED coupées)" + ("" if changed else " (déjà en sieste)"))
+elif cmd == "off":
+    changed = siesta.disable()
+    print("sieste : inactive (LED rallumées)" + ("" if changed else " (déjà inactive)"))
+elif cmd == "status":
+    t = siesta.since()
+    if t is None:
+        print("sieste : inactive")
+    else:
+        print("sieste : active depuis " + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)))
+else:
+    sys.exit(__doc__)

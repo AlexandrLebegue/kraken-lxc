@@ -6,6 +6,8 @@
   (bleu/violet froid -> rouge/orange chaud), en respiration lente.
 - Extinction programmée des LED (défaut 00:00 -> 07:00) avec fondu de la
   couleur courante ; l'écran LCD reste allumé.
+- Mode sieste : LED coupées jusqu'à réactivation (`kl-siesta on|off`),
+  prioritaire sur la plage nocturne.
 
 Usage : python -m kraken_lxc.daemon [--fps 15] [--temp-override 30]
         [--lights-off 00:00 | none] [--lights-on 07:00] [--fade 6]
@@ -19,7 +21,7 @@ import time
 
 from liquidctl import find_liquidctl_devices
 
-from . import lcd, metrics, notify, render
+from . import lcd, metrics, notify, render, siesta
 from .hue2 import Hue2, find_kraken
 from .schedule import LightSchedule
 
@@ -32,6 +34,16 @@ def _fusion():
         if "Fusion" in dev.description:
             return dev
     return None
+
+
+def lights(sched: LightSchedule, anim: render.Anim, t: float) -> tuple[int, int, int]:
+    """Couleur des LED : plage nocturne, puis mode sieste (fondu puis noir)."""
+    c = sched.apply(render.light_color(anim.heat, t))
+    k = siesta.level(sched.fade)
+    if k >= 1.0:
+        return c
+    k *= k  # même gamma 2 que l'extinction nocturne
+    return tuple(int(round(x * k)) for x in c)
 
 
 class BoardLight(threading.Thread):
@@ -52,7 +64,7 @@ class BoardLight(threading.Thread):
                     while True:
                         t0 = time.monotonic()
                         if self.anim.heat is not None:
-                            c = self.sched.apply(render.light_color(self.anim.heat, t0 - self.anim._t0))
+                            c = lights(self.sched, self.anim, t0 - self.anim._t0)
                             dev.set_color("sync", "fixed", [c])
                         time.sleep(max(0.0, 0.16 - (time.monotonic() - t0)))
             except Exception:
@@ -106,7 +118,7 @@ def run(fps: float, poller: Poller, anim: render.Anim, sched: LightSchedule) -> 
             anim.step(view.cpu_temp)
             if t0 >= next_fan:  # ventilateurs : cadence limitée (3/s OK, 4/s ignoré par le Kraken)
                 next_fan = t0 + 1.0 / FAN_RATE
-                c = sched.apply(render.light_color(anim.heat, t0 - anim._t0))
+                c = lights(sched, anim, t0 - anim._t0)
                 hue.set_fans([c, c])
             lcd.send_frame(dev, render.to_rgb565(render.render(view, anim)))
             frame += 1
